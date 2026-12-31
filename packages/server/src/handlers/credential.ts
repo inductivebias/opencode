@@ -4,7 +4,8 @@ import { Integration } from "@opencode/core/integration"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { AbsolutePath } from "@opencode/core/schema"
-import { ConflictError } from "@opencode/protocol/errors"
+import { ConflictError, InvalidRequestError } from "@opencode/protocol/errors"
+import { Flourish } from "@opencode/core/flourish"
 import { Global } from "@opencode/util/global"
 import { Effect } from "effect"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
@@ -29,6 +30,15 @@ export const CredentialHandler = HttpApiBuilder.group(Api, "server.credential", 
       .handle(
         "credential.create",
         Effect.fnUntraced(function* (ctx) {
+          if (Flourish.enabled) {
+            const integrations = yield* Integration.Service.pipe(Effect.provide(services), Effect.orDie)
+            const integration = yield* integrations.get(ctx.payload.integrationID)
+            if (integration?.metadata?.source !== "mcp")
+              return yield* new InvalidRequestError({
+                message: "Use the approved sign-in flow to connect this account.",
+                kind: "integration_policy",
+              })
+          }
           yield* requireConnectable(ctx.payload.integrationID).pipe(
             Effect.provide(services),
             // The global config directory always exists.

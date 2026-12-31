@@ -9,6 +9,7 @@ import { ToolNames } from "../tools/names.js"
 import type { PendingTools } from "../tools/pending.js"
 import { ToolServer } from "../tools/server.js"
 import { ClaudeIO } from "./io.js"
+import { Flourish } from "../../../../flourish.js"
 
 const ISOLATION_ENV = {
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
@@ -95,7 +96,7 @@ export function base(input: {
   return {
     pathToClaudeCodeExecutable: input.executable,
     spawnClaudeCodeProcess: input.io.spawn ?? ClaudeIO.spawnFor(input.executable),
-    env: { ...input.io.env(), ...input.connection, ...ISOLATION_ENV },
+    env: Flourish.claudeEnvironment({ ...input.io.env(), ...input.connection, ...ISOLATION_ENV }),
     settingSources: [],
     settings: { disableAllHooks: true },
     // Without summaries, OpenCode has no reasoning text to display

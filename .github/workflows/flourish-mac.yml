@@ -2,7 +2,7 @@ name: Flourish Mac desktop
 
 on:
   push:
-    branches: [lj-flourish-client]
+    branches: [dev]
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,6 @@ jobs:
             dist/flourish/flourish-opencode-desktop-*.zip
             dist/flourish/SHA256SUMS
             dist/flourish/build.json
-            dist/flourish/desktop.png
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

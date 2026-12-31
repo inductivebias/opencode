@@ -1,4 +1,5 @@
 import { Provider } from "@opencode/core/provider"
+import { Flourish } from "@opencode/core/flourish"
 import { ProviderNotFoundError } from "@opencode/protocol/errors"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
@@ -20,7 +21,7 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "server.provider", (han
         Effect.fnUntraced(function* (ctx) {
           const providers = yield* Provider.Service
           const provider = yield* providers.get(ctx.params.providerID)
-          if (!provider)
+          if (!provider || !Flourish.provider(provider.id))
             return yield* new ProviderNotFoundError({
               providerID: ctx.params.providerID,
               message: `Provider not found: ${ctx.params.providerID}`,

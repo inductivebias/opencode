@@ -3,6 +3,7 @@ export * as ClaudeProbe from "./probe.js"
 import type { AccountInfo, ModelInfo, Options, Query } from "@anthropic-ai/claude-agent-sdk"
 import { Effect, Schema } from "effect"
 import { ClaudeSDK } from "./sdk.js"
+import { Flourish } from "../../../../flourish.js"
 
 export interface Model extends ModelInfo {
   contextWindow?: number
@@ -115,10 +116,22 @@ const discoverContext = Effect.fn("ClaudeProbe.discoverContext")(
 )
 
 export function isLoggedIn(account: AccountInfo) {
+  if (Flourish.enabled)
+    return (
+      account.apiProvider === "firstParty" &&
+      // Claude's initialize reply uses display names ("Claude Team") and may omit tokenSource on a saved login.
+      ["pro", "max", "team", "enterprise"].includes(
+        account.subscriptionType?.replace(/^Claude /i, "").toLowerCase() ?? "",
+      ) &&
+      account.tokenSource !== "none" &&
+      (!account.apiKeySource || account.apiKeySource === "none")
+    )
   return account.tokenSource !== "none" || account.apiKeySource !== undefined
 }
 
 export function loginMessage(configDir: string | undefined) {
+  if (Flourish.enabled)
+    return "My Claude needs a Claude subscription login. Run `claude auth login` in a terminal and select your Claude account."
   if (!configDir) return "Claude Code is not logged in. Run `claude auth login` in a terminal."
   if (process.platform === "win32")
     return `Claude Code is not logged in. Run \`$env:CLAUDE_CONFIG_DIR = "${configDir}"; claude auth login\` in PowerShell.`

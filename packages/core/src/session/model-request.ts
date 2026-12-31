@@ -1,5 +1,7 @@
 export * as SessionModelRequest from "./model-request.js"
 
+import { Flourish } from "../flourish.js"
+
 import {
   ai,
   AssistantMessage,
@@ -749,6 +751,7 @@ export const layer = Layer.effect(
                         before.request.headers.get("content-type") ?? undefined,
                       )
                     : HttpClientRequest.fromWeb(before.request)
+              yield* Effect.sync(() => Flourish.request(scope.model.providerID, sent.url))
               const res = yield* handler(sent)
               const response = new Response(
                 [204, 205, 304].includes(res.status) ? null : yield* Stream.toReadableStreamEffect(res.stream),
@@ -756,7 +759,12 @@ export const layer = Layer.effect(
               )
               return yield* reply(sent, response)
             })
-        : undefined
+        : Flourish.enabled
+          ? (request, handler) =>
+              Effect.sync(() => Flourish.request(scope.model.providerID, request.url)).pipe(
+                Effect.andThen(() => handler(request)),
+              )
+          : undefined
       return { request, options: http ? { http } : {} }
     })
 

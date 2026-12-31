@@ -1,4 +1,5 @@
 export * as Provider from "./provider.js"
+import { Flourish } from "./flourish.js"
 
 import { Context, Effect, Layer, Option, Schema, Stream, Struct } from "effect"
 import { Provider } from "@opencode/schema/provider"
@@ -328,6 +329,7 @@ const layer = Layer.effect(
         if (revision !== integrations.revision() || records !== state.get()) continue
         const byID = new Map(connections.map((integration) => [integration.id, integration]))
         const available = Array.from(records.values()).filter((record) => {
+          if (!Flourish.provider(record.provider.id)) return false
           if (record.provider.activation === "disabled") return false
           const integration = byID.get(record.provider.integrationID ?? Integration.ID.make(record.provider.id))
           // Never combine the previous account's discovered endpoints/models with a new connection.
@@ -337,6 +339,7 @@ const layer = Layer.effect(
               IntegrationConnection.key(integration?.connections[0])
           )
             return false
+          if (Flourish.enabled) return !!integration?.connections.length
           if (record.provider.activation === "enabled") return true
           if (integration?.connections.length) return true
           return record.provider.integrationID === undefined && !integration
@@ -348,7 +351,8 @@ const layer = Layer.effect(
             record.provider.name === record.provider.id
               ? byID.get(Integration.ID.make(record.provider.id))?.name
               : undefined
-          return name ? { ...record.provider, name } : record.provider
+          const display = Flourish.name(record.provider.id, name ?? record.provider.name)
+          return display !== record.provider.name ? { ...record.provider, name: display } : record.provider
         })
         // A credential change that leaves the same definitions available is not a catalog change.
         if (
