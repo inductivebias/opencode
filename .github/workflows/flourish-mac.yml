@@ -1,0 +1,51 @@
+name: Flourish Mac desktop
+
+on:
+  push:
+    branches: [lj-flourish-client]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'inductivebias/opencode'
+    name: Desktop Mac ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Intel assembler
+        if: matrix.arch == 'x64'
+        run: command -v nasm > /dev/null || brew install nasm
+      - name: Build and test on macOS
+        run: bash script/flourish/build-mac.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: flourish-opencode-desktop-mac-${{ matrix.arch }}
+          path: |
+            dist/flourish/flourish-opencode-desktop-*.zip
+            dist/flourish/SHA256SUMS
+            dist/flourish/build.json
+            dist/flourish/desktop.png
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: desktop-diagnostics-${{ matrix.arch }}
+          path: dist/flourish/desktop.log
+          if-no-files-found: ignore
+          retention-days: 7
