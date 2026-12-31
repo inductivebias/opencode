@@ -89,7 +89,7 @@ await Bun.write("dist/flourish/build.json", JSON.stringify({
   bun: Bun.version,
   version: process.env.OPENCODE_VERSION,
   checks: ["version", "help", "isolated paths", "authenticated local API", "unauthenticated API denied"],
-  scope: "Unrestricted upstream baseline; provider and telemetry controls are a separate step."
+  scope: "Flourish connection profile. Gateway setup and live account qualification pending."
 }, null, 2) + "\n")
 '
 echo "Mac build and startup checks passed: dist/flourish/$build_archive"

@@ -12,6 +12,7 @@ import { response } from "../location"
 import { WellKnown } from "@opencode/core/wellknown"
 import { Config } from "@opencode/core/config"
 import { ManagedPolicy } from "@opencode/core/managed-policy"
+import { Flourish } from "@opencode/core/flourish"
 
 const statements = Effect.fnUntraced(function* () {
   const config = yield* Config.Service
@@ -27,6 +28,11 @@ const isMcp = (integration: { readonly metadata?: { readonly source?: unknown } 
 export const requireConnectable = Effect.fnUntraced(function* (integrationID: Integration.ID) {
   const integrations = yield* Integration.Service
   if (isMcp(yield* integrations.get(integrationID))) return
+  if (!Flourish.integration(integrationID))
+    return yield* new InvalidRequestError({
+      message: "This connection is not enabled in Flourish OpenCode.",
+      kind: "integration_policy",
+    })
   const denied = ManagedPolicy.match(yield* statements(), "integration.connect", integrationID)
   if (denied?.effect !== "deny") return
   return yield* new InvalidRequestError({

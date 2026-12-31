@@ -93,6 +93,7 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
         .iter()
         .map(|i| &**i)
         .filter(|i| i.source.as_deref() != Some("mcp"))
+        .filter(|i| !flourish() || matches!(i.id.as_str(), "litellm" | "openai" | "claude-agent"))
         // OpenCode Go connects through OpenCode: listed only for someone who saved a Go key (`#65466`).
         .filter(|i| i.id != "opencode-go" || i.connections.iter().any(|c| c.credential))
         .collect();
@@ -123,6 +124,15 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
             (direct || via_term).then(|| (row_of(i, i.name.clone(), &of.iter().flat_map(|m| m.connections.iter()).collect::<Vec<_>>()), via_term))
         })
         .collect();
+    if flourish() {
+        let (company, mut personal): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(r, _)| r.id == "litellm");
+        personal.sort_by_key(|(r, _)| popular_rank(&r.id));
+        let strip = |items: Vec<(Row, bool)>| -> Vec<Row> { items.into_iter().map(|(r, _)| r).collect() };
+        return [("Flourish", strip(company)), ("My accounts", strip(personal))]
+            .into_iter()
+            .filter(|(_, rows)| !rows.is_empty())
+            .collect();
+    }
     let (mut connected_rows, rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(r, _)| r.account.is_some());
     // Direct name/ID matches stay ahead of extra search-term matches; within each, popular
     // providers keep their Popular order and the rest are alphabetical (opencode#66897).
@@ -144,6 +154,10 @@ pub fn groups(host: &dyn ConnectHost) -> Vec<(&'static str, Vec<Row>)> {
     .into_iter()
     .filter(|(_, r)| !r.is_empty())
     .collect()
+}
+
+fn flourish() -> bool {
+    option_env!("OPENCODE_RUNE_BUNDLE_ID") == Some("ai.flourishlabs.opencode.dev")
 }
 
 /// The rows the arrows move through: every one but those connected from the environment only.

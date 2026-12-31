@@ -13,6 +13,7 @@ import { Database } from "./database/database.js"
 import { SessionTable } from "./session/sql.js"
 import { freeze } from "immer"
 import { AISDKNative } from "./aisdk-native.js"
+import { Flourish } from "./flourish.js"
 
 export const ID = Model.ID
 export type ID = typeof ID.Type
@@ -252,8 +253,11 @@ const layer = Layer.effect(
         // A failed model transform can remove its plugin's provider/integration registrations.
         // Re-materialize from the surviving inputs, not from the failed candidate's seed.
         if (current !== (yield* providers.snapshot())) continue
+        const approved = Flourish.enabled
+          ? new Map(Array.from(data.models).filter(([id]) => Flourish.provider(id)))
+          : data.models
         const byProvider = new Map(
-          Array.from(data.models, ([providerID, models]) => {
+          Array.from(approved, ([providerID, models]) => {
             const provider = current.records.get(providerID)?.provider
             let byType: Map<Model.Type, { readonly package?: string; readonly baseURL?: string }> | undefined
             const typeDefault = (type: Model.Type) => {
@@ -391,6 +395,7 @@ const layer = Layer.effect(
           return model?.enabled ? model : undefined
         }
         const configured = enabled(value.data.defaultModel)
+        if (Flourish.enabled && value.data.defaultModel) return configured
         if (configured) return configured
         // Without a configured default, follow the last unarchived top-level Session, across all projects.
         const recent = yield* db
@@ -401,6 +406,10 @@ const layer = Layer.effect(
           .limit(1)
           .get()
           .pipe(Effect.orDie)
+        if (Flourish.enabled) {
+          if (recent?.model) return enabled({ providerID: recent.model.providerID, modelID: recent.model.id })
+          return value.available.find((model) => model.providerID === "litellm" && supportsText(model))
+        }
         return (
           enabled(recent?.model ? { providerID: recent.model.providerID, modelID: recent.model.id } : undefined) ??
           value.available.find(supportsText)

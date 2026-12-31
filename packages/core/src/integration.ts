@@ -27,6 +27,7 @@ import { IntegrationConnection } from "./integration/connection.js"
 import { AppProcess } from "@opencode/util/process"
 import { ChildProcess } from "effect/process"
 import { Form } from "./form.js"
+import { Flourish } from "./flourish.js"
 
 export const ID = Integration.ID
 export type ID = Integration.ID
@@ -169,6 +170,10 @@ type Entry = {
   methods: Method[]
   implementations: Map<MethodID, OAuthImplementation>
 }
+
+const visible = (entry: Entry) => Flourish.integration(entry.ref.id, entry.ref.metadata?.source)
+const allowed = (entry: Entry | undefined, method: { readonly type: string; readonly id?: string }) =>
+  !Flourish.enabled || (entry !== undefined && Flourish.method(entry.ref.id, method, entry.ref.metadata?.source))
 
 type Data = {
   validated: boolean
@@ -437,6 +442,8 @@ const layer = Layer.effect(
         readonly saved: readonly Credential.Info[]
       }>,
     ) => {
+      const accepted = (item: Credential.Info) =>
+        allowed(entry, { type: item.value.type, id: "methodID" in item.value ? item.value.methodID : undefined })
       const credential = (item: Credential.Info) => ({
         type: "credential" as const,
         id: item.id,
@@ -446,7 +453,7 @@ const layer = Layer.effect(
       const connections: IntegrationConnection.Info[] = []
       for (const group of shared) {
         // Run status callbacks in storage order, then put the active account first within each identity.
-        const items = group.saved.map((item) => {
+        const items = group.saved.filter(accepted).map((item) => {
           const status = group.identity.status?.(item.value)
           return {
             ...credential(item),
@@ -456,10 +463,12 @@ const layer = Layer.effect(
         })
         for (let i = items.length - 1; i >= 0; i--) connections.push(items[i])
       }
-      for (let i = saved.length - 1; i >= 0; i--) connections.push(credential(saved[i]))
+      for (let i = saved.length - 1; i >= 0; i--) {
+        if (accepted(saved[i])) connections.push(credential(saved[i]))
+      }
       if (!entry) return connections
       for (const method of entry.methods) {
-        if (method.type !== "env") continue
+        if (method.type !== "env" || !allowed(entry, method)) continue
         for (const name of method.names.filter((name) => process.env[name])) connections.push({ type: "env", name })
       }
       return connections
@@ -476,7 +485,7 @@ const layer = Layer.effect(
       )?.required
       return Info.make({
         id: entry.ref.id,
-        name: entry.ref.name,
+        name: Flourish.name(entry.ref.id, entry.ref.name),
         ...(entry.ref.metadata === undefined ? {} : { metadata: entry.ref.metadata }),
         methods: offered(data, entry),
         connections: connections.map((connection) => {
@@ -494,7 +503,9 @@ const layer = Layer.effect(
       const shared = entry.methods.filter(
         (method) => method.type === "oauth" && entry.implementations.get(method.id)?.identity,
       )
-      return shared.length || data.identities.has(entry.ref.id) ? shared : entry.methods
+      return (shared.length || data.identities.has(entry.ref.id) ? shared : entry.methods).filter((method) =>
+        allowed(entry, method),
+      )
     }
 
     const authorize = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -684,6 +695,10 @@ const layer = Layer.effect(
       readonly answer?: Form.Answer
       readonly label?: string
     }) {
+      if (!allowed(state.get().integrations.get(input.integrationID), { type: "oauth", id: input.methodID }))
+        return yield* new AuthorizationError({
+          cause: new Error("This sign-in method is not enabled in Flourish OpenCode."),
+        })
       const method = state.get().integrations.get(input.integrationID)?.implementations.get(input.methodID)
       if (!method) {
         return yield* Effect.die(new Error(`OAuth method not found: ${input.integrationID}/${input.methodID}`))
@@ -736,6 +751,10 @@ const layer = Layer.effect(
       readonly methodID: MethodID
       readonly label?: string
     }) {
+      if (!allowed(state.get().integrations.get(input.integrationID), { type: "command", id: input.methodID }))
+        return yield* new AuthorizationError({
+          cause: new Error("This sign-in method is not enabled in Flourish OpenCode."),
+        })
       const method = state
         .get()
         .integrations.get(input.integrationID)
@@ -801,13 +820,15 @@ const layer = Layer.effect(
     const list = <A>(select: (data: Data, entry: Entry, connections: IntegrationConnection.Info[]) => A) =>
       Effect.gen(function* () {
         const saved = Map.groupBy(yield* credentials.all(), (credential) => credential.integrationID)
-        return sortedEntries().map((entry) => {
-          const shared = entry.implementations.size
-            ? sharedSignIns(entry).map((identity) => ({ identity, saved: saved.get(identity.integrationID) ?? [] }))
-            : []
-          const connections = resolveConnections(entry, saved.get(entry.ref.id) ?? [], shared)
-          return select(state.get(), entry, connections)
-        })
+        return sortedEntries()
+          .filter(visible)
+          .map((entry) => {
+            const shared = entry.implementations.size
+              ? sharedSignIns(entry).map((identity) => ({ identity, saved: saved.get(identity.integrationID) ?? [] }))
+              : []
+            const connections = resolveConnections(entry, saved.get(entry.ref.id) ?? [], shared)
+            return select(state.get(), entry, connections)
+          })
       })
 
     const service = Service.of({
@@ -816,7 +837,7 @@ const layer = Layer.effect(
       revision: state.revision,
       get: Effect.fn("Integration.get")(function* (id) {
         const entry = state.get().integrations.get(id)
-        if (!entry) return undefined
+        if (!entry || !visible(entry)) return undefined
         const saved = yield* savedFor(id, entry)
         return project(state.get(), entry, resolveConnections(entry, saved.own, saved.shared))
       }),
@@ -829,11 +850,28 @@ const layer = Layer.effect(
         }),
         resolve: Effect.fn("Integration.connection.resolve")(function* (connection) {
           if (connection.type === "env") {
+            if (
+              Flourish.enabled &&
+              !Array.from(state.get().integrations.values()).some(
+                (entry) =>
+                  entry.ref.metadata?.source === "mcp" &&
+                  entry.methods.some((method) => method.type === "env" && method.names.includes(connection.name)),
+              )
+            )
+              return undefined
             const key = process.env[connection.name]
             return key ? Credential.Key.make({ type: "key", key }) : undefined
           }
           const credential = yield* credentials.get(connection.id)
           if (!credential) return undefined
+          if (
+            !Flourish.credential(
+              credential.integrationID,
+              credential.value,
+              state.get().integrations.get(credential.integrationID)?.ref.metadata?.source,
+            )
+          )
+            return undefined
           if (credential.value.type !== "oauth") return credential.value
           const refresh = implementationFor(credential.integrationID, credential.value.methodID)?.refresh
           if (!refresh || !Credential.expiring(credential.value, yield* Clock.currentTimeMillis))
@@ -841,6 +879,10 @@ const layer = Layer.effect(
           return yield* authorize(credentials.refresh(credential.id, { stale: Credential.expiring, refresh }))
         }),
         key: Effect.fn("Integration.connection.key")(function* (input) {
+          if (!allowed(state.get().integrations.get(input.integrationID), { type: "key" }))
+            return yield* new AuthorizationError({
+              cause: new Error("Use the approved sign-in method. API keys are not enabled here."),
+            })
           const method = state
             .get()
             .integrations.get(input.integrationID)
@@ -860,6 +902,10 @@ const layer = Layer.effect(
           })
         }),
         external: Effect.fn("Integration.connection.external")(function* (input) {
+          if (!allowed(state.get().integrations.get(input.integrationID), { type: "external", id: input.methodID }))
+            return yield* new AuthorizationError({
+              cause: new Error("This connection is not enabled in Flourish OpenCode."),
+            })
           const method = state
             .get()
             .integrations.get(input.integrationID)
@@ -980,7 +1026,7 @@ const layer = Layer.effect(
         // Batched reads can precede validation. Connections and shared sign-ins can add live status data.
         if (!data.validated || connections.length || entry.implementations.size)
           return project(data, entry, connections)
-        return { id: entry.ref.id, name: entry.ref.name, connections }
+        return { id: entry.ref.id, name: Flourish.name(entry.ref.id, entry.ref.name), connections }
       }),
     )
     return service

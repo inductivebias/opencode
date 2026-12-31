@@ -16,7 +16,8 @@ esac
 bash script/flourish/build-backend-mac.sh
 build_revision="$(git rev-parse HEAD)"
 export OPENCODE_RUNE_VERSION="0.0.0-flourish.g${build_revision:0:12}"
-export OPENCODE_RUNE_BUILD_CHANNEL=flourish
+# Native engine sources accept a fixed set of channels; branding is set separately.
+export OPENCODE_RUNE_BUILD_CHANNEL=local
 export OPENCODE_RUNE_APP_NAME="Flourish OpenCode Dev"
 export OPENCODE_RUNE_BUNDLE_ID=ai.flourishlabs.opencode.dev
 export OPENCODE_RUNE_URL_SCHEME=flourish-opencode-dev
@@ -41,10 +42,11 @@ codesign --force --sign - "$build_app/Contents/Resources/opencode-cli"
 codesign --force --sign - "$build_app"
 codesign --verify --deep --strict "$build_app"
 plutil -lint "$build_app/Contents/Info.plist"
-[ "$("$build_executable" --version)" = "opencode-rune $OPENCODE_RUNE_VERSION (flourish)" ]
-[ "$("$build_app/Contents/Resources/opencode-cli" --version)" = "$OPENCODE_RUNE_VERSION" ]
+[ "$("$build_executable" --version)" = "opencode-rune $OPENCODE_RUNE_VERSION ($OPENCODE_RUNE_BUILD_CHANNEL)" ]
+[ "$("$build_app/Contents/Resources/opencode-cli" --version)" = "opencode v$OPENCODE_RUNE_VERSION" ]
 
-# Render the actual native app offscreen using an isolated profile and no model requests.
+# Optional synthetic render. Normal builds do not capture any images.
+if [ "${FLOURISH_RENDER_CHECK:-0}" = 1 ]; then
 smoke_directory="$(mktemp -d "${TMPDIR:-/tmp}/flourish-desktop.XXXXXX")"
 smoke_pid=""
 cleanup() {
@@ -78,6 +80,7 @@ if ! wait "$smoke_pid"; then
 fi
 smoke_pid=""
 test -s "$build_root/dist/flourish/desktop.png"
+fi
 build_archive="flourish-opencode-desktop-$build_target.zip"
 /usr/bin/ditto -c -k --norsrc --keepParent "$build_app" "$build_root/dist/flourish/$build_archive"
 (
@@ -88,7 +91,8 @@ BUILD_TARGET="$desktop_target" bun -e '
 const path = "dist/flourish/build.json"
 const receipt = await Bun.file(path).json()
 receipt.desktop = { target: process.env.BUILD_TARGET, profile: "release-quick", signing: "ad-hoc; not notarized",
-  checks: ["bundle signature", "Info.plist", "desktop and bundled backend version", "native offscreen rendering"] }
+  checks: ["bundle signature", "Info.plist", "desktop and bundled backend version",
+    ...(process.env.FLOURISH_RENDER_CHECK === "1" ? ["native offscreen rendering"] : [])] }
 await Bun.write(path, JSON.stringify(receipt, null, 2) + "\n")
 '
 echo "Native Mac development app: dist/flourish/$build_archive"

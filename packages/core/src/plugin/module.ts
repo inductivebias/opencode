@@ -20,6 +20,7 @@ import { Config } from "../config.js"
 import { ManagedPolicy } from "../managed-policy.js"
 import { Wildcard } from "../util/wildcard.js"
 import { Watcher } from "../filesystem/watcher.js"
+import { Flourish } from "../flourish.js"
 
 export const make = Effect.fn("PluginModule.make")(function* () {
   const config = yield* Config.Service
@@ -49,6 +50,7 @@ export const make = Effect.fn("PluginModule.make")(function* () {
   return {
     load: (input: Extract<ConfigPluginSource.Operation, { type: "add" }>, options?: { readonly install?: boolean }) =>
       Effect.gen(function* () {
+        if (Flourish.enabled) return { blocked: true as const }
         // Resolve `..` in a local path so the policy check and the load see the same directory.
         const operation = path.isAbsolute(input.target) ? { ...input, target: path.resolve(input.target) } : input
         const policies = ManagedPolicy.statements(yield* config.entries())
@@ -89,7 +91,10 @@ const IGNORED_GUI_DIRS = [".git", "node_modules", "target"]
 
 function watchTarget(file: string, ignore?: readonly string[]): Promise<Watcher.WatchInput> {
   return stat(file).then(
-    (info) => (info.isDirectory() ? { path: file, type: "directory", ...(ignore?.length ? { ignore } : {}) } : { path: file, type: "file" }),
+    (info) =>
+      info.isDirectory()
+        ? { path: file, type: "directory", ...(ignore?.length ? { ignore } : {}) }
+        : { path: file, type: "file" },
     (cause) => {
       if (path.dirname(file) === file) throw cause
       return watchTarget(path.dirname(file))

@@ -7,6 +7,7 @@ import { isRecord } from "@opencode/util/record"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
 import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
+import { Flourish } from "./flourish.js"
 import { App } from "./app.js"
 import { Credential } from "./credential.js"
 import { FlagResolve } from "./flag/resolve.js"
@@ -459,7 +460,14 @@ export const layer = (options?: Options) =>
         const targets = watch ? yield* ConfigWatch.targets(references) : []
         return {
           integrationResults: new Map(integrated.map((result) => [result.document.integrationID, result])),
-          configs: documents,
+          configs: documents.map((entry) => {
+            if (!Flourish.enabled || entry.type !== "document") return entry
+            const info = Flourish.config(entry.info)
+            if (entry instanceof ConfigIntegration.Document) return new ConfigIntegration.Document({ ...entry, info })
+            if (entry instanceof ConfigIntegration.WellKnownDocument)
+              return new ConfigIntegration.WellKnownDocument({ ...entry, info })
+            return new Document({ ...entry, info })
+          }),
           sources: effective,
           targets,
           isInput: watch ? ConfigWatch.inputs(effective, references, targets) : () => false,
